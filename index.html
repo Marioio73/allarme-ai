@@ -1,0 +1,1893 @@
+<input type="range" id="planimetryScale" min="10" max="500" value="20"><!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema Allarme Multi-Casa con AI</title>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-storage-compat.js"></script>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --secondary-color: #3498db;
+            --accent-color: #e74c3c;
+            --success-color: #27ae60;
+            --warning-color: #f39c12;
+            --light-color: #ecf0f1;
+            --dark-color: #34495e;
+        }
+        
+        /* Marker planimetria: verde attiva, rossa parzializzata */
+        .zone-marker.active {
+            background-color: var(--success-color) !important;
+        }
+        .zone-marker.partial {
+            background-color: var(--accent-color) !important;
+        }
+        /* Pallino zone: verde attiva, rosso parzializzata */
+        .zone-status.zone-active {
+            background-color: var(--success-color) !important;
+        }
+        .zone-status.zone-partial {
+            background-color: var(--accent-color) !important;
+        }
+        /* Pallino zone: nero disattivata */
+        .zone-status.zone-disabled {
+            background-color: #222 !important;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+        
+        body {
+            background-color: #f5f5f5;
+            color: #333;
+            overflow-x: hidden;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        header {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 15px 0;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+        }
+        
+        .header-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+        
+        .logo {
+            font-size: 24px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .logo i {
+            color: var(--accent-color);
+        }
+        
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        
+        .btn {
+            padding: 10px 18px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 500;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .btn i {
+            font-size: 16px;
+        }
+        
+        .btn-primary {
+            background-color: var(--secondary-color);
+            color: white;
+        }
+        
+        .btn-danger {
+            background-color: var(--accent-color);
+            color: white;
+        }
+        
+        .btn-success {
+            background-color: var(--success-color);
+            color: white;
+        }
+        
+        .btn-warning {
+            background-color: var(--warning-color);
+            color: white;
+        }
+        
+        .btn-outline {
+            background-color: transparent;
+            border: 2px solid var(--secondary-color);
+            color: var(--secondary-color);
+        }
+        
+        .btn:hover {
+            opacity: 0.9;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+        }
+        
+        .login-container {
+            max-width: 450px;
+            margin: 80px auto;
+            padding: 30px;
+            background-color: white;
+            border-radius: 12px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+        
+        .login-header {
+            text-align: center;
+            margin-bottom: 25px;
+        }
+        
+        .login-header h2 {
+            color: var(--primary-color);
+            margin-bottom: 8px;
+        }
+        
+        .login-header p {
+            color: #777;
+        }
+        
+        .form-group {
+            margin-bottom: 20px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 500;
+            color: var(--dark-color);
+        }
+        
+        .form-group input {
+            width: 100%;
+            padding: 12px 15px;
+            border: 1px solid #ddd;
+            border-radius: 6px;
+            font-size: 16px;
+            transition: border 0.3s;
+        }
+        
+        .form-group input:focus {
+            border-color: var(--secondary-color);
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.2);
+        }
+        
+        .dashboard {
+            display: none;
+            margin-top: 20px;
+        }
+        
+        .house-selector {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 25px;
+            flex-wrap: wrap;
+        }
+        
+        .house-card {
+            padding: 20px;
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            cursor: pointer;
+            flex: 1;
+            min-width: 250px;
+            transition: all 0.3s;
+            border-left: 5px solid var(--secondary-color);
+        }
+        
+        .house-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+        }
+        
+        .house-card.active {
+            border-left-color: var(--success-color);
+            background-color: rgba(39, 174, 96, 0.05);
+        }
+        
+        .house-card.alarm {
+            border-left-color: var(--accent-color);
+            background-color: rgba(231, 76, 60, 0.05);
+            animation: pulse 2s infinite;
+        }
+        
+        .house-card h3 {
+            margin-bottom: 10px;
+            color: var(--primary-color);
+        }
+        
+        .house-card p {
+            color: #666;
+            margin-bottom: 5px;
+        }
+        
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.02); }
+            100% { transform: scale(1); }
+        }
+        
+        .system-status {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 25px;
+            padding: 20px;
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+        
+        .status-indicator {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        
+        .status-dot {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+        }
+        
+        .status-disarmed {
+            background-color: var(--success-color);
+        }
+        
+        .status-armed {
+            background-color: var(--accent-color);
+        }
+        
+        .status-pending {
+            background-color: var(--warning-color);
+        }
+        
+        .status-text {
+            font-size: 18px;
+            font-weight: 500;
+        }
+        
+        .tabs {
+            display: flex;
+            border-bottom: 1px solid #ddd;
+            margin-bottom: 25px;
+            flex-wrap: wrap;
+        }
+        
+        .tab {
+            padding: 12px 24px;
+            cursor: pointer;
+            border-bottom: 3px solid transparent;
+            transition: all 0.3s;
+            font-weight: 500;
+        }
+        
+        .tab:hover {
+            background-color: #f9f9f9;
+            border-bottom-color: #ccc;
+        }
+        
+        .tab.active {
+            border-bottom-color: var(--secondary-color);
+            color: var(--secondary-color);
+        }
+        
+        .tab-content {
+            display: none;
+        }
+        
+        .tab-content.active {
+            display: block;
+            animation: fadeIn 0.5s;
+        }
+        
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        
+        .zone-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+        
+        .zone-card {
+            padding: 20px;
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            position: relative;
+            transition: all 0.3s;
+            border-left: 5px solid var(--secondary-color);
+        }
+        
+        .zone-card:hover {
+            transform: translateY(-3px);
+            box-shadow: 0 8px 20px rgba(0,0,0,0.08);
+        }
+        
+        .zone-card.normal {
+            border-left-color: var(--success-color);
+        }
+        
+        .zone-card.triggered {
+            border-left-color: var(--accent-color);
+            animation: pulse 1.5s infinite;
+        }
+        
+        .zone-card.pending {
+            border-left-color: var(--warning-color);
+        }
+        
+        .zone-card.disabled {
+            border-left-color: #ccc;
+            opacity: 0.7;
+        }
+        
+        .zone-status {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+        }
+        
+        .zone-normal {
+            background-color: var(--success-color);
+        }
+        
+        .zone-triggered {
+            background-color: var(--accent-color);
+        }
+        
+        .zone-pending {
+            background-color: var(--warning-color);
+        }
+        
+        .zone-disabled {
+            background-color: #222;
+        }
+        
+        .zone-card h4 {
+            margin-bottom: 8px;
+            color: var(--primary-color);
+            padding-right: 20px;
+        }
+        
+        .zone-card p {
+            color: #666;
+            margin-bottom: 5px;
+            font-size: 14px;
+        }
+        
+        .zone-actions {
+            margin-top: 15px;
+            display: flex;
+            gap: 10px;
+        }
+        
+        .event-log {
+            max-height: 500px;
+            overflow-y: auto;
+            padding: 20px;
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+        
+        .event-item {
+            padding: 12px 15px;
+            border-bottom: 1px solid #eee;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .event-item:last-child {
+            border-bottom: none;
+        }
+        
+        .event-item.alarm {
+            background-color: rgba(231, 76, 60, 0.05);
+            border-left: 4px solid var(--accent-color);
+        }
+        
+        .event-item.info {
+            background-color: rgba(52, 152, 219, 0.05);
+            border-left: 4px solid var(--secondary-color);
+        }
+        
+        .event-item.warning {
+            background-color: rgba(243, 156, 18, 0.05);
+            border-left: 4px solid var(--warning-color);
+        }
+        
+        .event-time {
+            font-size: 12px;
+            color: #888;
+            min-width: 120px;
+        }
+        
+        .event-message {
+            flex-grow: 1;
+            padding: 0 15px;
+        }
+        
+        .event-type {
+            font-size: 12px;
+            padding: 4px 8px;
+            border-radius: 4px;
+            background-color: #eee;
+            color: #666;
+        }
+        
+        .video-feed {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(350px, 1fr));
+            gap: 20px;
+            margin-bottom: 25px;
+        }
+        
+        .video-container {
+            position: relative;
+            background-color: #000;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+        
+        .video-container video {
+            width: 100%;
+            height: auto;
+            display: block;
+        }
+        
+        .video-overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 15px;
+            background-color: rgba(0,0,0,0.7);
+            color: white;
+        }
+        
+        .video-overlay h4 {
+            margin-bottom: 8px;
+        }
+        
+        .ai-analysis {
+            padding: 6px 10px;
+            background-color: var(--secondary-color);
+            color: white;
+            border-radius: 4px;
+            font-size: 12px;
+            margin-top: 8px;
+            display: inline-block;
+        }
+        
+        .settings-panel {
+            padding: 25px;
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            margin-bottom: 25px;
+        }
+        
+        .settings-group {
+            margin-bottom: 25px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .settings-group:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+        
+        .settings-group h3 {
+            margin-bottom: 15px;
+            color: var(--primary-color);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        
+        .settings-row {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .settings-item {
+            flex: 1;
+            min-width: 250px;
+        }
+        
+        .contact-list {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+        
+        .contact-list th,
+        .contact-list td {
+            padding: 12px 15px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .contact-list th {
+            background-color: #f9f9f9;
+            font-weight: 600;
+            color: var(--primary-color);
+        }
+        
+        .contact-list tr:hover {
+            background-color: #f5f5f5;
+        }
+        
+        .planimetry-container {
+            position: relative;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            overflow: hidden;
+            background-color: #f9f9f9;
+            min-height: 500px;
+            margin-bottom: 25px;
+        }
+        
+        .planimetry-controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        
+        .planimetry-canvas-container {
+            position: relative;
+            overflow: auto;
+            max-height: 600px;
+        }
+        
+        #planimetryCanvas {
+            display: block;
+            background-color: #fff;
+        }
+        
+        .zone-marker {
+            position: absolute;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            background-color: var(--secondary-color);
+            cursor: move;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+            transform: translate(-50%, -50%);
+            z-index: 10;
+        }
+        
+        .zone-marker.triggered {
+            background-color: var(--accent-color);
+            animation: pulse 1s infinite;
+        }
+        
+        .zone-marker.pending {
+            background-color: var(--warning-color);
+        }
+        
+        .zone-marker.disabled {
+            background-color: #ccc;
+        }
+        
+        .ai-panel {
+            padding: 25px;
+            background-color: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            margin-bottom: 25px;
+        }
+        
+        .ai-status {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        
+        .ai-status-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background-color: var(--success-color);
+        }
+        
+        .ai-status.offline .ai-status-dot {
+            background-color: #ccc;
+        }
+        
+        .ai-metrics {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+        
+        .metric-card {
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-radius: 8px;
+            text-align: center;
+        }
+        
+        .metric-value {
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--primary-color);
+            margin-bottom: 5px;
+        }
+        
+        .metric-label {
+            font-size: 14px;
+            color: #666;
+        }
+        
+        .notification {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            padding: 15px 20px;
+            background-color: white;
+            border-radius: 8px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            z-index: 2000;
+            transform: translateX(100%);
+            transition: transform 0.3s;
+        }
+        
+        .notification.show {
+            transform: translateX(0);
+        }
+        
+        .notification.success {
+            border-left: 4px solid var(--success-color);
+        }
+        
+        .notification.error {
+            border-left: 4px solid var(--accent-color);
+        }
+        
+        .notification.warning {
+            border-left: 4px solid var(--warning-color);
+        }
+        
+        .notification-info {
+            flex-grow: 1;
+        }
+        
+        .notification-close {
+            background: none;
+            border: none;
+            font-size: 18px;
+            cursor: pointer;
+            color: #999;
+        }
+        
+        @media (max-width: 768px) {
+            .house-selector {
+                flex-direction: column;
+            }
+            
+            .system-status {
+                flex-direction: column;
+                gap: 15px;
+                align-items: flex-start;
+            }
+            
+            .status-actions {
+                width: 100%;
+                display: flex;
+                gap: 10px;
+            }
+            
+            .status-actions .btn {
+                flex: 1;
+            }
+            
+            .tabs {
+                overflow-x: auto;
+                white-space: nowrap;
+            }
+        }
+    </style>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <header>
+        <div class="header-content">
+            <div class="logo">
+                <i class="fas fa-shield-alt"></i>
+                <span>Sistema Allarme Multi-Casa con AI</span>
+            </div>
+            <div class="user-info">
+                <span id="userEmail"></span>
+                <button id="logoutBtn" class="btn btn-outline">
+                    <i class="fas fa-sign-out-alt"></i> Logout
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <div class="container">
+        <div id="loginContainer" class="login-container">
+            <div class="login-header">
+                <h2>Accesso Sistema</h2>
+                <p>Inserisci le tue credenziali per accedere al pannello di controllo</p>
+            </div>
+            <div class="form-group">
+                <label for="email">Email</label>
+                <input type="email" id="email" placeholder="Inserisci la tua email">
+            </div>
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" placeholder="Inserisci la tua password">
+            </div>
+            <button id="loginBtn" class="btn btn-primary" style="width: 100%;">
+                <i class="fas fa-lock-open"></i> Accedi
+            </button>
+        </div>
+
+        <div id="dashboard" class="dashboard">
+            <div class="house-selector">
+                <div class="house-card active" data-house="house1">
+                    <h3><i class="fas fa-home"></i> Casa 1</h3>
+                    <p><i class="fas fa-shield-alt"></i> Stato: Disinserito</p>
+                    <p><i class="fas fa-sensor"></i> Zone: 0/20 attive</p>
+                </div>
+                <div class="house-card" data-house="house2">
+                    <h3><i class="fas fa-home"></i> Casa 2</h3>
+                    <p><i class="fas fa-shield-alt"></i> Stato: Disinserito</p>
+                    <p><i class="fas fa-sensor"></i> Zone: 0/20 attive</p>
+                </div>
+                <div class="house-card" data-house="house3">
+                    <h3><i class="fas fa-home"></i> Casa 3</h3>
+                    <p><i class="fas fa-shield-alt"></i> Stato: Disinserito</p>
+                    <p><i class="fas fa-sensor"></i> Zone: 0/20 attive</p>
+                </div>
+            </div>
+
+            <div class="system-status">
+                <div class="status-indicator">
+                    <div class="status-dot status-disarmed"></div>
+                    <span class="status-text">Sistema Disinserito</span>
+                </div>
+                <div class="status-actions">
+                    <button id="armBtn" class="btn btn-danger">
+                        <i class="fas fa-lock"></i> Inserisci Allarme
+                    </button>
+                    <button id="disarmBtn" class="btn btn-success">
+                        <i class="fas fa-lock-open"></i> Disinserisci
+                    </button>
+                    <button id="panicBtn" class="btn btn-warning">
+                        <i class="fas fa-bell"></i> Panico
+                    </button>
+                </div>
+            </div>
+
+            <div class="tabs">
+                <div class="tab" data-tab="zones">
+                    <i class="fas fa-sensor"></i> Zone
+                </div>
+                <div class="tab" data-tab="events">
+                    <i class="fas fa-clipboard-list"></i> Eventi
+                </div>
+                <div class="tab" data-tab="video">
+                    <i class="fas fa-video"></i> Video
+                </div>
+                <div class="tab" data-tab="settings">
+                    <i class="fas fa-cog"></i> Impostazioni
+                </div>
+                <div class="tab active" data-tab="planimetry">
+                    <i class="fas fa-map"></i> Planimetria
+                </div>
+                <div class="tab" data-tab="ai">
+                    <i class="fas fa-robot"></i> Intelligenza Artificiale
+                </div>
+            </div>
+
+            <div class="tab-content" id="zones-tab">
+                <div class="zone-actions" style="margin-bottom: 20px;">
+                    <button id="addZoneBtn" class="btn btn-primary">
+                        <i class="fas fa-plus"></i> Aggiungi Zona
+                    </button>
+                    <button id="testAllZonesBtn" class="btn btn-warning">
+                        <i class="fas fa-bolt"></i> Test Tutte le Zone
+                    </button>
+                </div>
+                <div class="zone-grid">
+                    <!-- Zone dinamiche verranno aggiunte qui -->
+                </div>
+            </div>
+
+            <div class="tab-content" id="events-tab">
+                <div class="event-filter" style="margin-bottom: 20px;">
+                    <button class="btn btn-outline active" data-filter="all">Tutti</button>
+                    <button class="btn btn-outline" data-filter="alarm">Allarmi</button>
+                    <button class="btn btn-outline" data-filter="info">Informazioni</button>
+                    <button class="btn btn-outline" data-filter="warning">Avvisi</button>
+                </div>
+                <div class="event-log">
+                    <!-- Eventi dinamici verranno aggiunti qui -->
+                </div>
+            </div>
+
+            <div class="tab-content" id="video-tab">
+                <div class="video-actions" style="margin-bottom: 20px;">
+                    <button id="refreshCamerasBtn" class="btn btn-primary">
+                        <i class="fas fa-sync"></i> Aggiorna Telecamere
+                    </button>
+                    <button id="recordAllBtn" class="btn btn-warning">
+                        <i class="fas fa-record-vinyl"></i> Registra Tutto
+                    </button>
+                </div>
+                <div class="video-feed">
+                    <!-- Feed video dinamici verranno aggiunti qui -->
+                </div>
+            </div>
+
+            <div class="tab-content" id="settings-tab">
+                <div class="settings-panel">
+                    <div class="settings-group">
+                        <h3><i class="fas fa-clock"></i> Temporizzazione</h3>
+                        <div class="settings-row">
+                            <div class="settings-item">
+                                <label for="alarmDuration">Durata Allarme (30 secondi - 10 minuti)</label>
+                                <input type="range" id="alarmDuration" min="30" max="600" step="30" value="120" class="form-control">
+                                <span id="alarmDurationValue">2 minuti</span>
+                            </div>
+                            <div class="settings-item">
+                                <label for="entryDelay">Ritardo Inserimento (secondi)</label>
+                                <input type="number" id="entryDelay" min="0" max="120" value="30" class="form-control">
+                            </div>
+                            <div class="settings-item">
+                                <label for="exitDelay">Ritardo Uscita (secondi)</label>
+                                <input type="number" id="exitDelay" min="0" max="120" value="45" class="form-control">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-group">
+                        <h3><i class="fas fa-phone"></i> Numeri Telefonici per Avvisi</h3>
+                        <table class="contact-list">
+                            <thead>
+                                <tr>
+                                    <th>Nome</th>
+                                    <th>Numero</th>
+                                    <th>Azioni</th>
+                                </tr>
+                            </thead>
+                            <tbody id="phoneNumbers">
+                                <!-- Numeri telefonici dinamici -->
+                            </tbody>
+                        </table>
+                        <button id="addPhoneBtn" class="btn btn-primary" style="margin-top: 15px;">
+                            <i class="fas fa-plus"></i> Aggiungi Numero
+                        </button>
+                    </div>
+                    
+                    <div class="settings-group">
+                        <h3><i class="fas fa-envelope"></i> Email per Avvisi</h3>
+                        <table class="contact-list">
+                            <thead>
+                                <tr>
+                                    <th>Nome</th>
+                                    <th>Indirizzo Email</th>
+                                    <th>Azioni</th>
+                                </tr>
+                            </thead>
+                            <tbody id="emails">
+                                <!-- Email dinamiche -->
+                            </tbody>
+                        </table>
+                        <button id="addEmailBtn" class="btn btn-primary" style="margin-top: 15px;">
+                            <i class="fas fa-plus"></i> Aggiungi Email
+                        </button>
+                    </div>
+                    
+                    <div class="settings-group">
+                        <h3><i class="fas fa-bell"></i> Notifiche</h3>
+                        <div class="settings-row">
+                            <div class="settings-item">
+                                <label>
+                                    <input type="checkbox" id="notifySMS" checked> 
+                                    Invio SMS per allarmi
+                                </label>
+                            </div>
+                            <div class="settings-item">
+                                <label>
+                                    <input type="checkbox" id="notifyEmail" checked> 
+                                    Invio Email per allarmi
+                                </label>
+                            </div>
+                            <div class="settings-item">
+                                <label>
+                                    <input type="checkbox" id="notifyApp"> 
+                                    Notifiche App
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <button id="saveSettingsBtn" class="btn btn-success">
+                        <i class="fas fa-save"></i> Salva Impostazioni
+                    </button>
+                </div>
+            </div>
+
+            <div class="tab-content active" id="planimetry-tab">
+                <div class="planimetry-controls">
+                    <div>
+                        <input type="file" id="planimetryUpload" accept="image/*" style="display: none;">
+                        <button id="uploadBtn" class="btn btn-primary">
+                            <i class="fas fa-upload"></i> Carica Planimetria
+                        </button>
+                        <button id="resizeBtn" class="btn btn-outline">
+                            <i class="fas fa-expand"></i> Ridimensiona
+                        </button>
+                    </div>
+                    <div>
+                        <label>Scala: </label>
+                        <input type="range" id="planimetryScale" min="50" max="200" value="100" style="vertical-align: middle;">
+                        <span id="scaleValue">100%</span>
+                    </div>
+                </div>
+                <div class="planimetry-canvas-container">
+                    <canvas id="planimetryCanvas" width="800" height="500"></canvas>
+                    <!-- I marcatori delle zone verranno aggiunti qui dinamicamente -->
+                </div>
+            </div>
+
+            <div class="tab-content" id="ai-tab">
+                <div class="ai-panel">
+                    <div class="ai-status">
+                        <div class="ai-status-dot"></div>
+                        <span>AI Attiva e Funzionante</span>
+                    </div>
+                    
+                    <div class="ai-metrics">
+                        <div class="metric-card">
+                            <div class="metric-value">98%</div>
+                            <div class="metric-label">Accuratezza Rilevamento</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value">24/7</div>
+                            <div class="metric-label">Monitoraggio Attivo</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value">0.2s</div>
+                            <div class="metric-label">Tempo di Risposta</div>
+                        </div>
+                        <div class="metric-card">
+                            <div class="metric-value">12</div>
+                            <div class="metric-label">Pattern Appresi</div>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-group">
+                        <h3><i class="fas fa-brain"></i> Funzionalità AI</h3>
+                        <div class="settings-row">
+                            <div class="settings-item">
+                                <label>
+                                    <input type="checkbox" id="aiMotionDetection" checked> 
+                                    Rilevamento Movimento Intelligente
+                                </label>
+                            </div>
+                            <div class="settings-item">
+                                <label>
+                                    <input type="checkbox" id="aiBehaviorAnalysis" checked> 
+                                    Analisi Comportamentale
+                                </label>
+                            </div>
+                        </div>
+                        <div class="settings-row">
+                            <div class="settings-item">
+                                <label>
+                                    <input type="checkbox" id="aiPatternRecognition" checked> 
+                                    Riconoscimento Pattern
+                                </label>
+                            </div>
+                            <div class="settings-item">
+                                <label>
+                                    <input type="checkbox" id="aiAnomalyDetection" checked> 
+                                    Rilevamento Anomalie
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="settings-group">
+                        <h3><i class="fas fa-sliders-h"></i> Sensibilità AI</h3>
+                        <div class="settings-row">
+                            <div class="settings-item">
+                                <label for="aiSensitivity">Sensibilità Rilevamento</label>
+                                <input type="range" id="aiSensitivity" min="1" max="10" value="7" class="form-control">
+                                <span>Bassa <-> Alta</span>
+                            </div>
+                            <div class="settings-item">
+                                <label for="aiLearningRate">Tasso di Apprendimento</label>
+                                <input type="range" id="aiLearningRate" min="1" max="10" value="5" class="form-control">
+                                <span>Lento <-> Veloce</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <button id="trainAiBtn" class="btn btn-primary">
+                        <i class="fas fa-graduation-cap"></i> Addestra AI
+                    </button>
+                    <button id="resetAiBtn" class="btn btn-outline">
+                        <i class="fas fa-redo"></i> Ripristina Apprendimento
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="notification" class="notification">
+        <i class="fas fa-info-circle"></i>
+        <div class="notification-info">
+            <div class="notification-title">Titolo Notifica</div>
+            <div class="notification-message">Messaggio di notifica</div>
+        </div>
+        <button class="notification-close">&times;</button>
+    </div>
+
+    <script>
+        // Configurazione Firebase
+        const firebaseConfig = {
+            apiKey: "AIzaSyCjiQ0dYjqSVt5MDe3YLV_HCtPXSxrbdYI",
+            authDomain: "allarme-casa-225d7.firebaseapp.com",
+            databaseURL: "https://allarme-casa-225d7-default-rtdb.firebaseio.com",
+            projectId: "allarme-casa-225d7",
+            storageBucket: "allarme-casa-225d7.firebasestorage.app",
+            messagingSenderId: "648037008804",
+            appId: "1:648037008804:web:9053a261a190a025aded31",
+            measurementId: "G-RC8R7248K0"
+        };
+
+        // Inizializza Firebase
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+        const storage = firebase.storage();
+        
+        // Elementi DOM
+        const loginContainer = document.getElementById('loginContainer');
+        const dashboard = document.getElementById('dashboard');
+        const userEmail = document.getElementById('userEmail');
+        const loginBtn = document.getElementById('loginBtn');
+        const logoutBtn = document.getElementById('logoutBtn');
+        const houseCards = document.querySelectorAll('.house-card');
+        const armBtn = document.getElementById('armBtn');
+        const disarmBtn = document.getElementById('disarmBtn');
+        const panicBtn = document.getElementById('panicBtn');
+        const tabs = document.querySelectorAll('.tab');
+        const tabContents = document.querySelectorAll('.tab-content');
+        const zoneGrid = document.querySelector('.zone-grid');
+        const eventLog = document.querySelector('.event-log');
+        const videoFeed = document.querySelector('.video-feed');
+        const alarmDuration = document.getElementById('alarmDuration');
+        const alarmDurationValue = document.getElementById('alarmDurationValue');
+        const planimetryUpload = document.getElementById('planimetryUpload');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const resizeBtn = document.getElementById('resizeBtn');
+        const planimetryCanvas = document.getElementById('planimetryCanvas');
+        const planimetryScale = document.getElementById('planimetryScale');
+        const scaleValue = document.getElementById('scaleValue');
+        const addZoneBtn = document.getElementById('addZoneBtn');
+        const phoneNumbers = document.getElementById('phoneNumbers');
+        const emails = document.getElementById('emails');
+        const addPhoneBtn = document.getElementById('addPhoneBtn');
+        const addEmailBtn = document.getElementById('addEmailBtn');
+        const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+        const notification = document.getElementById('notification');
+        
+        // Stato dell'applicazione
+        let currentUser = null;
+        let currentHouse = 'house1';
+        let zones = [];
+        let events = [];
+        let cameras = [];
+        let planimetryImage = null;
+        let planimetryScaleFactor = 1;
+        let isDragging = false;
+        let dragTarget = null;
+        let startX, startY;
+
+        // Carica automaticamente la planimetria all'avvio
+        window.addEventListener('DOMContentLoaded', function() {
+            planimetryImage = new Image();
+            planimetryImage.onload = function() {
+                drawPlanimetry();
+                updatePlanimetryMarkers(); // AGGIUNTO
+            };
+            planimetryImage.src = 'planimetria.jpg';
+        });
+        
+        // Formatta la durata dell'allarme
+        alarmDuration.addEventListener('input', function() {
+            const minutes = Math.floor(this.value / 60);
+            const seconds = this.value % 60;
+            alarmDurationValue.textContent = `${minutes > 0 ? minutes + ' minuti ' : ''}${seconds > 0 ? seconds + ' secondi' : ''}`;
+        });
+        
+        // Gestione scala planimetria
+        planimetryScale.addEventListener('input', function() {
+            scaleValue.textContent = `${this.value}%`;
+            planimetryScaleFactor = parseInt(this.value) / 100;
+            drawPlanimetry();
+        });
+        
+        // Gestione login
+        loginBtn.addEventListener('click', () => {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            
+            if (!email || !password) {
+                showNotification('Errore', 'Inserisci email e password', 'error');
+                return;
+            }
+            
+            auth.signInWithEmailAndPassword(email, password)
+                .then((userCredential) => {
+                    currentUser = userCredential.user;
+                    userEmail.textContent = currentUser.email;
+                    loginContainer.style.display = 'none';
+                    dashboard.style.display = 'block';
+                    loadUserData();
+                    showNotification('Accesso riuscito', 'Benvenuto nel sistema di allarme', 'success');
+                })
+                .catch((error) => {
+                    showNotification('Errore di accesso', error.message, 'error');
+                });
+        });
+        
+        // Gestione logout
+        logoutBtn.addEventListener('click', () => {
+            auth.signOut().then(() => {
+                currentUser = null;
+                dashboard.style.display = 'none';
+                loginContainer.style.display = 'block';
+                showNotification('Disconnessione', 'Sei uscito dal sistema', 'info');
+            });
+        });
+        
+        // Cambia casa
+        houseCards.forEach(card => {
+            card.addEventListener('click', () => {
+                houseCards.forEach(c => c.classList.remove('active', 'alarm'));
+                card.classList.add('active');
+                currentHouse = card.getAttribute('data-house');
+                loadHouseData(currentHouse);
+                showNotification('Casa selezionata', `Ora stai controllando ${currentHouse}`, 'info');
+            });
+        });
+        
+        // Cambia tab
+        tabs.forEach(tab => {
+            tab.addEventListener('click', () => {
+                const tabId = tab.getAttribute('data-tab');
+                
+                tabs.forEach(t => t.classList.remove('active'));
+                tabContents.forEach(tc => tc.classList.remove('active'));
+                
+                tab.classList.add('active');
+                document.getElementById(`${tabId}-tab`).classList.add('active');
+                
+                if (tabId === 'video') {
+                    loadCameras();
+                } else if (tabId === 'planimetry') {
+                    loadPlanimetry();
+                }
+            });
+        });
+        
+        // Inserisci allarme
+        armBtn.addEventListener('click', () => {
+            const entryDelay = parseInt(document.getElementById('entryDelay').value) || 0;
+            
+            // Simula l'inserimento dell'allarme
+            const statusIndicator = document.querySelector('.status-indicator');
+            statusIndicator.innerHTML = `
+                <div class="status-dot status-pending"></div>
+                <span class="status-text">Inserimento in corso... (${entryDelay}s)</span>
+            `;
+            
+            // Registra evento
+            addEvent('Inserimento allarme in corso', 'info');
+            
+            setTimeout(() => {
+                statusIndicator.innerHTML = `
+                    <div class="status-dot status-armed"></div>
+                    <span class="status-text">Sistema Inserito</span>
+                `;
+                
+                // Aggiorna lo stato della casa
+                document.querySelector(`.house-card[data-house="${currentHouse}"] p:nth-child(2)`).innerHTML = 
+                    '<i class="fas fa-shield-alt"></i> Stato: <strong>Inserito</strong>';
+                
+                // Registra evento
+                addEvent('Sistema inserito', 'system');
+                
+                showNotification('Sistema inserito', 'L\'allarme è ora attivo', 'success');
+            }, entryDelay * 1000);
+        });
+        
+        // Disinserisci allarme
+        disarmBtn.addEventListener('click', () => {
+            // Simula il disinserimento dell'allarme
+            const statusIndicator = document.querySelector('.status-indicator');
+            statusIndicator.innerHTML = `
+                <div class="status-dot status-disarmed"></div>
+                <span class="status-text">Sistema Disinserito</span>
+            `;
+            
+            // Aggiorna lo stato della casa
+            document.querySelector(`.house-card[data-house="${currentHouse}"] p:nth-child(2)`).innerHTML = 
+                '<i class="fas fa-shield-alt"></i> Stato: <strong>Disinserito</strong>';
+            
+            // Registra evento
+            addEvent('Sistema disinserito', 'system');
+            
+            showNotification('Sistema disinserito', 'L\'allarme è stato disattivato', 'info');
+        });
+        
+        // Panic button
+        panicBtn.addEventListener('click', () => {
+            // Attiva l'allarme immediatamente
+            const statusIndicator = document.querySelector('.status-indicator');
+            statusIndicator.innerHTML = `
+                <div class="status-dot status-armed"></div>
+                <span class="status-text">Allarme Attivato!</span>
+            `;
+            
+            // Imposta tutte le zone come attivate
+            zones.forEach(zone => {
+                zone.status = 'triggered';
+            });
+            updateZonesDisplay();
+            
+            // Attiva l'allarme sonoro (simulato)
+            playAlarmSound();
+            
+            // Registra evento
+            addEvent('Allarme panico attivato manualmente', 'alarm');
+            
+            // Invia notifiche
+            sendAlarmNotifications('Allarme panico attivato manualmente');
+            
+            showNotification('Allarme attivato', 'Il pulsante panico è stato premuto', 'error');
+        });
+        
+        // Upload planimetria
+        uploadBtn.addEventListener('click', () => {
+            planimetryUpload.click();
+        });
+        
+        planimetryUpload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    planimetryImage = new Image();
+                    planimetryImage.onload = function() {
+                        // Il canvas resta fisso, l'immagine viene adattata e centrata
+                        drawPlanimetry();
+                        showNotification('Planimetria caricata', 'Ora puoi posizionare le zone', 'success');
+                    };
+                    planimetryImage.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+        
+        // Ridimensiona planimetria
+        resizeBtn.addEventListener('click', () => {
+            const newWidth = prompt('Larghezza planimetria (px):', planimetryCanvas.width);
+            const newHeight = prompt('Altezza planimetria (px):', planimetryCanvas.height);
+            
+            if (newWidth && newHeight) {
+                planimetryCanvas.width = parseInt(newWidth);
+                planimetryCanvas.height = parseInt(newHeight);
+                drawPlanimetry();
+                showNotification('Planimetria ridimensionata', 'Nuove dimensioni applicate', 'info');
+            }
+        });
+        
+        // Aggiungi zona
+        addZoneBtn.addEventListener('click', () => {
+            const zoneName = prompt('Nome della nuova zona:');
+            if (zoneName) {
+                const newZone = {
+                    id: zones.length + 1,
+                    name: zoneName,
+                    type: 'Movimento',
+                    status: 'normal',
+                    delay: 0,
+                    wired: true,
+                    x: 100,
+                    y: 100
+                };
+                
+                zones.push(newZone);
+                updateZonesDisplay();
+                updatePlanimetryMarkers();
+                addEvent(`Zona aggiunta: ${zoneName}`, 'info');
+                showNotification('Zona aggiunta', `La zona "${zoneName}" è stata creata`, 'success');
+            }
+        });
+        
+        // Aggiungi numero telefonico
+        addPhoneBtn.addEventListener('click', () => {
+            const name = prompt('Nome contatto:');
+            if (name) {
+                const number = prompt('Numero telefonico:');
+                if (number) {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td>${name}</td>
+                        <td>${number}</td>
+                        <td>
+                            <button class="btn btn-outline btn-sm edit-btn"><i class="fas fa-edit"></i></button>
+                            <button class="btn btn-outline btn-sm delete-btn"><i class="fas fa-trash"></i></button>
+                        </td>
+                    `;
+                    phoneNumbers.appendChild(row);
+                    showNotification('Numero aggiunto', `Contatto "${name}" aggiunto`, 'success');
+                }
+            }
+        });
+        
+        // Aggiungi email
+        addEmailBtn.addEventListener('click', () => {
+            const name = prompt('Nome contatto:');
+            if (name) {
+                const email = prompt('Indirizzo email:');
+                if (email) {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td>${name}</td>
+                        <td>${email}</td>
+                        <td>
+                            <button class="btn btn-outline btn-sm edit-btn"><i class="fas fa-edit"></i></button>
+                            <button class="btn btn-outline btn-sm delete-btn"><i class="fas fa-trash"></i></button>
+                        </td>
+                    `;
+                    emails.appendChild(row);
+                    showNotification('Email aggiunta', `Contatto "${name}" aggiunto`, 'success');
+                }
+            }
+        });
+        
+        // Salva impostazioni
+        saveSettingsBtn.addEventListener('click', () => {
+            // Qui salverò le impostazioni su Firebase
+            showNotification('Impostazioni salvate', 'Le modifiche sono state applicate', 'success');
+        });
+        
+        // Funzione per disegnare la planimetria
+        function drawPlanimetry() {
+            if (!planimetryImage) return;
+
+            const ctx = planimetryCanvas.getContext('2d');
+            ctx.clearRect(0, 0, planimetryCanvas.width, planimetryCanvas.height);
+
+            // Calcola il fattore di scala per adattare l'immagine al canvas
+            const scaleX = planimetryCanvas.width / planimetryImage.width;
+            const scaleY = planimetryCanvas.height / planimetryImage.height;
+            const scale = Math.min(scaleX, scaleY);
+
+            // Calcola dimensioni scalate
+            const scaledWidth = planimetryImage.width * scale;
+            const scaledHeight = planimetryImage.height * scale;
+
+            // Calcola coordinate per centrare l'immagine
+            const offsetX = (planimetryCanvas.width - scaledWidth) / 2;
+            const offsetY = (planimetryCanvas.height - scaledHeight) / 2;
+
+            // Salva scale e offset globalmente per i marker
+            window.planimetryDrawParams = { scale, offsetX, offsetY };
+
+            // Disegna l'immagine centrata e adattata
+            ctx.drawImage(planimetryImage, offsetX, offsetY, scaledWidth, scaledHeight);
+
+            // Aggiorna i marcatori delle zone
+            updatePlanimetryMarkers();
+        }
+        
+        // Funzione per aggiornare i marcatori sulla planimetria
+        function updatePlanimetryMarkers() {
+            // Rimuovi tutti i marcatori esistenti
+            const existingMarkers = document.querySelectorAll('.zone-marker');
+            existingMarkers.forEach(marker => marker.remove());
+
+            // Recupera scale e offset usati per la planimetria
+            const { scale, offsetX, offsetY } = window.planimetryDrawParams || { scale: 1, offsetX: 0, offsetY: 0 };
+
+            // Aggiungi i marcatori per ogni zona
+            const container = planimetryCanvas.parentElement;
+            zones.forEach(zone => {
+                if(zone.status === 'disabled') return; // NON mostrare marker se disattivata
+                const marker = document.createElement('div');
+                marker.className = `zone-marker ${zone.status === 'partial' ? 'partial' : 'active'}`;
+                marker.textContent = zone.id;
+                // Adatta la posizione dei marker
+                marker.style.position = 'absolute';
+                marker.style.left = `${offsetX + zone.x * scale}px`;
+                marker.style.top = `${offsetY + zone.y * scale}px`;
+                marker.setAttribute('data-zone-id', zone.id);
+                // Click per cambiare stato attiva/parzializzata
+                marker.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if(zone.status === 'disabled') return;
+                    zone.status = zone.status === 'partial' ? 'active' : 'partial';
+                    updatePlanimetryMarkers();
+                    updateZonesDisplay();
+                });
+                // Aggiungi eventi per il trascinamento solo se non disattivata
+                if(zone.status !== 'disabled') {
+                    marker.addEventListener('mousedown', startDrag);
+                }
+                container.appendChild(marker);
+            });
+        }
+        
+        // Funzione per iniziare il trascinamento
+        function startDrag(e) {
+            isDragging = true;
+            dragTarget = e.target;
+            startX = e.clientX - dragTarget.offsetLeft;
+            startY = e.clientY - dragTarget.offsetTop;
+            
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('mouseup', stopDrag);
+            e.preventDefault();
+        }
+        
+        // Funzione per trascinare
+        function drag(e) {
+            if (!isDragging) return;
+            
+            const x = e.clientX - startX;
+            const y = e.clientY - startY;
+            
+            // Limita i movimenti all'interno della planimetria
+            const maxX = planimetryCanvas.width - 15;
+            const maxY = planimetryCanvas.height - 15;
+            
+            dragTarget.style.left = `${Math.max(15, Math.min(x, maxX))}px`;
+            dragTarget.style.top = `${Math.max(15, Math.min(y, maxY))}px`;
+        }
+        
+        // Funzione per fermare il trascinamento
+        function stopDrag(e) {
+            if (!isDragging) return;
+            
+            isDragging = false;
+            document.removeEventListener('mousemove', drag);
+            document.removeEventListener('mouseup', stopDrag);
+            
+            // Aggiorna la posizione della zona in coordinate planimetriche reali
+            const zoneId = parseInt(dragTarget.getAttribute('data-zone-id'));
+            const zone = zones.find(z => z.id === zoneId);
+            if (zone) {
+                // Recupera scale e offset usati per la planimetria
+                const { scale, offsetX, offsetY } = window.planimetryDrawParams || { scale: 1, offsetX: 0, offsetY: 0 };
+                // Calcola la posizione relativa all'immagine
+                const left = parseInt(dragTarget.style.left);
+                const top = parseInt(dragTarget.style.top);
+                zone.x = Math.round((left - offsetX) / scale);
+                zone.y = Math.round((top - offsetY) / scale);
+                addEvent(`Zona ${zone.name} spostata`, 'info');
+            }
+        }
+        
+        // Funzione per mostrare notifiche
+        function showNotification(title, message, type = 'info') {
+            const notification = document.getElementById('notification');
+            const notificationTitle = notification.querySelector('.notification-title');
+            const notificationMessage = notification.querySelector('.notification-message');
+            const notificationIcon = notification.querySelector('i');
+            
+            // Imposta il contenuto
+            notificationTitle.textContent = title;
+            notificationMessage.textContent = message;
+            
+            // Imposta lo stile in base al tipo
+            notification.className = 'notification';
+            notification.classList.add(type);
+            
+            // Cambia icona in base al tipo
+            if (type === 'success') {
+                notificationIcon.className = 'fas fa-check-circle';
+            } else if (type === 'error') {
+                notificationIcon.className = 'fas fa-exclamation-circle';
+            } else if (type === 'warning') {
+                notificationIcon.className = 'fas fa-exclamation-triangle';
+            } else {
+                notificationIcon.className = 'fas fa-info-circle';
+            }
+            
+            // Mostra la notifica
+            notification.classList.add('show');
+            
+            // Nascondi automaticamente dopo 5 secondi
+            setTimeout(() => {
+                notification.classList.remove('show');
+            }, 5000);
+        }
+        
+        // Chiudi notifica manualmente
+        document.querySelector('.notification-close').addEventListener('click', () => {
+            notification.classList.remove('show');
+        });
+        
+        // Simula un suono di allarme
+        function playAlarmSound() {
+            // In un'implementazione reale, riprodurrebbe un suono
+            console.log("Suono di allarme attivato");
+            showNotification('Allarme sonoro', 'Attivazione allarme sonoro', 'error');
+        }
+        
+        // Carica i dati dell'utente
+        function loadUserData() {
+            // Qui caricherò i dati dell'utente da Firebase
+            // Per ora simuliamo dei dati
+            simulateData();
+        }
+        
+        // Carica i dati della casa selezionata
+        function loadHouseData(houseId) {
+            // Qui caricherò i dati specifici della casa da Firebase
+            updateZonesDisplay();
+            updateEventsDisplay();
+            updatePlanimetryMarkers();
+        }
+        
+        // Simula dati per testing
+        function simulateData() {
+            // Simula zone
+            zones = [];
+            for (let i = 1; i <= 20; i++) {
+                zones.push({
+                    id: i,
+                    name: `Zona ${i}`,
+                    type: i % 3 === 0 ? 'Finestra' : i % 3 === 1 ? 'Porta' : 'Movimento',
+                    status: 'normal',
+                    delay: i % 4 === 0 ? 5 : 0,
+                    wired: i % 5 !== 0,
+                    x: 100 + (i * 30) % 500,
+                    y: 100 + (i * 20) % 400
+                });
+            }
+            
+            // Simula eventi
+            events = [
+                { id: 1, type: 'system', message: 'Sistema avviato', timestamp: new Date() },
+                { id: 2, type: 'info', message: 'Utente connesso', timestamp: new Date() }
+            ];
+            
+            // Simula telecamere
+            cameras = [
+                { id: 1, name: 'Ingresso', url: 'https://example.com/camera1' },
+                { id: 2, name: 'Giardino', url: 'https://example.com/camera2' },
+                { id: 3, name: 'Garage', url: 'https://example.com/camera3' }
+            ];
+            
+            // Simula numeri telefonici
+            const sampleNumbers = [
+                { name: 'Vigili del Fuoco', number: '115' },
+                { name: 'Carabinieri', number: '112' },
+                { name: 'Proprietario', number: '+39 333 1234567' }
+            ];
+            
+            sampleNumbers.forEach((contact, index) => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${contact.name}</td>
+                    <td>${contact.number}</td>
+                    <td>
+                        <button class="btn btn-outline btn-sm edit-btn"><i class="fas fa-edit"></i></button>
+                        <button class="btn btn-outline btn-sm delete-btn"><i class="fas fa-trash"></i></button>
+                    </td>
+                `;
+                phoneNumbers.appendChild(row);
+            });
+            
+            // Simula email
+            const sampleEmails = [
+                { name: 'Proprietario', email: 'proprietario@example.com' },
+                { name: 'Familiare', email: 'familiare@example.com' },
+                { name: 'Vicino', email: 'vicino@example.com' }
+            ];
+            
+            sampleEmails.forEach((contact, index) => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${contact.name}</td>
+                    <td>${contact.email}</td>
+                    <td>
+                        <button class="btn btn-outline btn-sm edit-btn"><i class="fas fa-edit"></i></button>
+                        <button class="btn btn-outline btn-sm delete-btn"><i class="fas fa-trash"></i></button>
+                    </td>
+                `;
+                emails.appendChild(row);
+            });
+            
+            updateZonesDisplay();
+            updateEventsDisplay();
+        }
+        
+        // Aggiorna la visualizzazione delle zone
+        function updateZonesDisplay() {
+            zoneGrid.innerHTML = '';
+            
+            zones.forEach(zone => {
+                const zoneCard = document.createElement('div');
+                zoneCard.className = `zone-card ${zone.status === 'partial' ? 'partial' : 'active'}`;
+                zoneCard.innerHTML = `
+                    <h4>${zone.name}</h4>
+                    <p><i class="fas ${zone.type === 'Finestra' ? 'fa-window-maximize' : zone.type === 'Porta' ? 'fa-door-closed' : 'fa-running'}"></i> ${zone.type}</p>
+                    <p><i class="fas fa-clock"></i> Ritardo: ${zone.delay}s</p>
+                    <p><i class="fas ${zone.wired ? 'fa-ethernet' : 'fa-wifi'}"></i> ${zone.wired ? 'Filare' : 'Radio'}</p>
+                    <div class="zone-status zone-${zone.status === 'disabled' ? 'disabled' : zone.status === 'partial' ? 'partial' : 'active'}" data-zone-id="${zone.id}" style="cursor:pointer;"></div>
+                    <div class="zone-actions">
+                        <button class="btn btn-outline btn-sm test-zone-btn" data-zone-id="${zone.id}">
+                            <i class="fas fa-bolt"></i> Test
+                        </button>
+                        <button class="btn btn-outline btn-sm edit-zone-btn" data-zone-id="${zone.id}">
+                            <i class="fas fa-edit"></i> Modifica
+                        </button>
+                        <label style="margin-left:10px;cursor:pointer;">
+                            <input type="checkbox" class="disable-zone-switch" data-zone-id="${zone.id}" ${zone.status === 'disabled' ? 'checked' : ''}>
+                            Disattiva
+                        </label>
+                    </div>
+                `;
+
+                zoneGrid.appendChild(zoneCard);
+            });
+            
+            // Aggiungi eventi ai pulsanti
+            document.querySelectorAll('.test-zone-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const zoneId = parseInt(e.target.closest('.test-zone-btn').getAttribute('data-zone-id'));
+                    testZone(zoneId);
+                });
+            });
+            
+            document.querySelectorAll('.edit-zone-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const zoneId = parseInt(e.target.closest('.edit-zone-btn').getAttribute('data-zone-id'));
+                    editZone(zoneId);
+                });
+            });
+
+            // Click sul pallino per cambiare stato attiva/parzializzata
+            document.querySelectorAll('.zone-status').forEach(dot => {
+                dot.addEventListener('click', (e) => {
+                    const zoneId = parseInt(dot.getAttribute('data-zone-id'));
+                    const zone = zones.find(z => z.id === zoneId);
+                    if (zone && zone.status !== 'disabled') {
+                        zone.status = zone.status === 'partial' ? 'active' : 'partial';
+                        updatePlanimetryMarkers();
+                        updateZonesDisplay();
+                    }
+                });
+            });
+            // Interruttore per disattivare zona
+            document.querySelectorAll('.disable-zone-switch').forEach(sw => {
+                sw.addEventListener('change', (e) => {
+                    const zoneId = parseInt(sw.getAttribute('data-zone-id'));
+                    const zone = zones.find(z => z.id === zoneId);
+                    if (zone) {
+                        if (sw.checked) {
+                            zone.status = 'disabled';
+                        } else {
+                            zone.status = 'active';
+                        }
+                        updatePlanimetryMarkers();
+                        updateZonesDisplay();
+                    }
+                });
+            });
+        }
+        
+        // Aggiorna la visualizzazione degli eventi
+        function updateEventsDisplay() {
+            eventLog.innerHTML = '';
+            
+            events.forEach(event => {
+                const eventItem = document.createElement('div');
+                eventItem.className = `event-item ${event.type}`;
+                eventItem.innerHTML = `
+                    <div class="event-time">${event.timestamp.toLocaleTimeString()}</div>
+                    <div class="event-message">${event.message}</div>
+                    <div class="event-type">${event.type}</div>
+                `;
+                eventLog.appendChild(eventItem);
+            });
+        }
+        
+        // Carica le telecamere
+        function loadCameras() {
+            videoFeed.innerHTML = '';
+            
+            cameras.forEach(camera => {
+                const videoContainer = document.createElement('div');
+                videoContainer.className = 'video-container';
+                videoContainer.innerHTML = `
+                    <video controls>
+                        <source src="#" type="video/mp4">
+                        Il tuo browser non supporta il tag video.
+                    </video>
+                    <div class="video-overlay">
+                        <h4>${camera.name}</h4>
+                        <div class="ai-analysis">Rilevamento movimento: AI attiva</div>
+                    </div>
+                `;
+                videoFeed.appendChild(videoContainer);
+            });
+        }
+        
+        // Aggiungi un evento al registro
+        function addEvent(message, type) {
+            const event = {
+                id: events.length + 1,
+                type,
+                message,
+                timestamp: new Date()
+            };
+            
+            events.unshift(event); // Aggiungi in testa all'array
+            if (events.length > 100) events.pop(); // Limita a 100 eventi
+            
+            updateEventsDisplay();
+            
+            // Se è un allarme, invia notifiche
+            if (type === 'alarm') {
+                sendAlarmNotifications(message);
+            }
+        }
+        
+        // Simula l'invio di notifiche di allarme
+        function sendAlarmNotifications(message) {
+            // Qui implementerò l'invio di SMS e email
+            console.log(`INVIO NOTIFICA: ${message}`);
+            showNotification('Allarme!', message, 'error');
+            
+            // Notifica anche gli altri utenti
+            notifyAllUsers(message);
+        }
+        
+        // Notifica tutti gli utenti (simulato)
+        function notifyAllUsers(message) {
+            // In un'implementazione reale, userei Cloud Messaging per notificare tutti i dispositivi
+            console.log(`NOTIFICA A TUTTI GLI UTENTI: ${message}`);
+        }
+        
+        // Testa una zona
+        function testZone(zoneId) {
+            const zone = zones.find(z => z.id === zoneId);
+            if (zone) {
+                zone.status = 'triggered';
+                updateZonesDisplay();
+                updatePlanimetryMarkers();
+                addEvent(`Test zona: ${zone.name}`, 'info');
+                showNotification('Test zona', `Zona ${zone.name} testata con successo`, 'success');
+                
+                // Ripristina dopo 3 secondi
+                setTimeout(() => {
+                    zone.status = 'normal';
+                    updateZonesDisplay();
+                    updatePlanimetryMarkers();
+                }, 3000);
+            }
+        }
+        
+        // Modifica una zona
+        function editZone(zoneId) {
+            const zone = zones.find(z => z.id === zoneId);
+            if (zone) {
+                const newName = prompt('Nome della zona:', zone.name);
+                if (newName) {
+                    const oldName = zone.name;
+                    zone.name = newName;
+                    updateZonesDisplay();
+                    updatePlanimetryMarkers();
+                    addEvent(`Zona rinominata: ${oldName} -> ${newName}`, 'info');
+                    showNotification('Zona modificata', `Zona rinominata in "${newName}"`, 'success');
+                }
+            }
+        }
+        
+        // Carica la planimetria
+        function loadPlanimetry() {
+            // Qui implementerò il caricamento della planimetria dal server
+            if (!planimetryImage) {
+                showNotification('Planimetria', 'Carica una planimetria per posizionare le zone', 'info');
+            } else {
+                drawPlanimetry(); // AGGIUNTO
+            }
+        }
+        
+        // Verifica lo stato di autenticazione all'avvio
+        auth.onAuthStateChanged((user) => {
+            if (user) {
+                currentUser = user;
+                userEmail.textContent = currentUser.email;
+                loginContainer.style.display = 'none';
+                dashboard.style.display = 'block';
+                loadUserData();
+            } else {
+                currentUser = null;
+                dashboard.style.display = 'none';
+                loginContainer.style.display = 'block';
+            }
+        });
+    </script>
+</body>
+</html>
